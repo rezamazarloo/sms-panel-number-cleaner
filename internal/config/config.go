@@ -3,6 +3,7 @@ package config
 import (
 	"crypto/rsa"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -13,9 +14,10 @@ import (
 const maxFileMiB = 30
 
 type Config struct {
-	PublicKey     *rsa.PublicKey
-	MaxFileBytes  int64
-	MaxConcurrent int
+	PublicKey      *rsa.PublicKey
+	MaxFileBytes   int64
+	MaxConcurrent  int
+	AllowedOrigins []string
 }
 
 func Load() (Config, error) {
@@ -35,7 +37,34 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	return Config{PublicKey: key, MaxFileBytes: int64(fileMB) << 20, MaxConcurrent: parallel}, nil
+	origins, err := allowedOrigins(os.Getenv("NUMBER_CLEANER_ALLOWED_ORIGINS"))
+	if err != nil {
+		return Config{}, err
+	}
+	return Config{
+		PublicKey:      key,
+		MaxFileBytes:   int64(fileMB) << 20,
+		MaxConcurrent:  parallel,
+		AllowedOrigins: origins,
+	}, nil
+}
+
+func allowedOrigins(value string) ([]string, error) {
+	var origins []string
+	for entry := range strings.SplitSeq(value, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		origin := strings.TrimSuffix(entry, "/")
+		u, err := url.Parse(origin)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
+			strings.Contains(u.Host, "*") || origin != u.Scheme+"://"+u.Host {
+			return nil, fmt.Errorf("NUMBER_CLEANER_ALLOWED_ORIGINS must contain only exact HTTP or HTTPS origins")
+		}
+		origins = append(origins, origin)
+	}
+	return origins, nil
 }
 
 func requiredEnv(name string) (string, error) {

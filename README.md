@@ -30,8 +30,8 @@ the PEM header and footer. Keep the private signing key in Django.
 
 Local Compose requires `env/local/number-cleaner.env`. From the repository
 root, copy the [template](env/local/number-cleaner.env.example) if the file
-is missing. If you already have an env file, check that it contains all three
-settings below. Git ignores the local env file and public key.
+is missing. For an existing file, add `NUMBER_CLEANER_ALLOWED_ORIGINS=http://localhost:3000`
+to allow uploads from the local frontend. Git ignores the local env file and public key.
 
 ```sh
 cp -n env/local/number-cleaner.env.example env/local/number-cleaner.env
@@ -112,8 +112,8 @@ Reload Nginx if the upstream container's IP changes.
 
 ## Configuration
 
-The service reads all three settings from the process environment at startup.
-Missing or blank values prevent startup. Compose loads the file for the
+The service reads its configuration at startup. Missing or blank required
+settings prevent startup. Compose loads the file for the
 selected environment, `env/local/number-cleaner.env` or `env/prod/number-cleaner.env`.
 
 | Required variable | Local example | Purpose |
@@ -121,6 +121,12 @@ selected environment, `env/local/number-cleaner.env` or `env/prod/number-cleaner
 | `NUMBER_CLEANER_JWT_PUBLIC_KEY_PATH` | `/env/local/jwt-public.pem` | Path to the RSA public key as seen by the running service. |
 | `NUMBER_CLEANER_MAX_FILE_MB` | `30` | Maximum size of **each file** in MiB. Accepts 1–30. |
 | `NUMBER_CLEANER_MAX_CONCURRENT` | `2` | Simultaneous requests, including upload and response time. Accepts 1–32. |
+
+The optional `NUMBER_CLEANER_ALLOWED_ORIGINS` setting accepts a comma-separated
+list of exact frontend origins, such as `http://localhost:3000,https://panel.example.com`.
+Wildcards and paths are invalid. Leave it empty for same-origin deployments.
+After editing the local env file, run `docker compose -f docker-compose.local.yml up -d --wait`
+to apply the change. See [browser uploads](docs/API.md#cross-origin-browser-uploads).
 
 The production key path inside the container is `/env/prod/jwt-public.pem`.
 Both deployments mount only their own public key, read-only.

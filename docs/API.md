@@ -40,6 +40,25 @@ not query revocation lists, check user status or issue new tokens. It does
 not require a particular issuer or audience. Send tokens over HTTPS and keep
 them out of URLs and logs.
 
+## Cross-origin browser uploads
+
+Set `NUMBER_CLEANER_ALLOWED_ORIGINS` to a comma-separated list of trusted
+frontend origins. The local template shows two ports.
+
+```env
+NUMBER_CLEANER_ALLOWED_ORIGINS=http://localhost:3000,http://localhost:3001
+```
+
+Keep only the origins you use. Send uploads to `http://localhost:8085` with
+`credentials: "include"`. Use `localhost` consistently for login and uploads
+so the browser can send the `sms_panel_access` cookie.
+
+Both upload routes answer an allowed `OPTIONS` preflight with HTTP 204
+without a cookie. They allow `POST` and the headers requested in
+`Access-Control-Request-Headers`. The browser can read the upload response
+even on errors such as HTTP 401 and 429. For HTTP 429, read the delay in
+seconds with `response.headers.get("Retry-After")`.
+
 ## Upload requests
 
 Both POST endpoints reject missing, invalid or expired tokens with HTTP 401
@@ -129,14 +148,16 @@ the service returns HTTP 200 with an empty body.
 The service streams the body without saving a TXT file. In a browser,
 pass the selected files to this function to receive a
 [Blob](https://developer.mozilla.org/en-US/docs/Web/API/Response/blob).
+Use `cleanAsText(files, "http://localhost:8085")` for local development
+or `cleanAsText(files)` on the same origin.
 
 ```js
-async function cleanAsText(files) {
+async function cleanAsText(files, apiOrigin = "") {
   const body = new FormData()
   for (const file of files) body.append("file", file)
-  const response = await fetch("/number-api/clean/txt", {
+  const response = await fetch(`${apiOrigin}/number-api/clean/txt`, {
     method: "POST",
-    credentials: "same-origin",
+    credentials: "include",
     body,
   })
   if (!response.ok) throw new Error(`Number cleaning failed (HTTP ${response.status})`)

@@ -5,6 +5,7 @@ import (
 	"encoding/pem"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,6 +18,7 @@ func setupConfigEnv(t *testing.T) string {
 	t.Setenv("NUMBER_CLEANER_JWT_PUBLIC_KEY_PATH", path)
 	t.Setenv("NUMBER_CLEANER_MAX_FILE_MB", "3")
 	t.Setenv("NUMBER_CLEANER_MAX_CONCURRENT", "4")
+	t.Setenv("NUMBER_CLEANER_ALLOWED_ORIGINS", "")
 	return path
 }
 
@@ -48,6 +50,29 @@ func TestConfig(t *testing.T) {
 	t.Setenv("NUMBER_CLEANER_MAX_CONCURRENT", "0")
 	if _, err := config.Load(); err == nil {
 		t.Fatal("accepted zero concurrency")
+	}
+}
+
+func TestAllowedOrigins(t *testing.T) {
+	if err := os.WriteFile(setupConfigEnv(t), testPublicKey(t), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const name = "NUMBER_CLEANER_ALLOWED_ORIGINS"
+	for value, want := range map[string][]string{
+		"": nil,
+		" http://localhost:3000/, https://panel.example.com ": {"http://localhost:3000", "https://panel.example.com"},
+	} {
+		t.Setenv(name, value)
+		cfg, err := config.Load()
+		if err != nil || !slices.Equal(cfg.AllowedOrigins, want) {
+			t.Fatalf("%q: got %v, %v, want %v", value, cfg.AllowedOrigins, err, want)
+		}
+	}
+	for _, invalid := range []string{"*", "null", "https://*.example.com", "https://panel.example.com/path"} {
+		t.Setenv(name, invalid)
+		if _, err := config.Load(); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("expected a configuration error for %q, got %v", invalid, err)
+		}
 	}
 }
 

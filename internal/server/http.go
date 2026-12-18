@@ -52,7 +52,7 @@ func New(cfg config.Config, accessLog *slog.Logger) http.Handler {
 	})
 	mux.HandleFunc("POST "+cleanPath, s.protect(s.process))
 	mux.HandleFunc("POST "+textPath, s.protect(s.process))
-	logged := s.logRequests(mux)
+	logged := s.logRequests(withUploadCORS(mux, cfg.AllowedOrigins))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
