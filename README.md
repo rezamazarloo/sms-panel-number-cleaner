@@ -6,155 +6,145 @@ valid numbers across all files, worksheets and columns in that batch.
 
 | Endpoint | Response |
 | --- | --- |
-| `GET /health` | HTTP 200 with `{"status":"ok"}` |
-| `POST /clean` | JSON counts, unique `mobiles` and `phones`, and the original `invalid` records |
-| `POST /clean/txt` | Plain text attachment with one unique valid number per line |
+| `GET /number-api/health` | HTTP 200 with `{"status":"ok"}` |
+| `POST /number-api/clean` | JSON counts, unique `mobiles` and `phones`, and the original `invalid` records |
+| `POST /number-api/clean/txt` | Plain text attachment with one unique valid number per line |
 
-Only the upload endpoints require a Django-issued JWT access token. See the [API guide](API.md)
-for multipart uploads, a browser Blob example, count definitions and error codes.
+Only the upload endpoints require a Django-issued JWT access token. See the [API guide](docs/API.md)
+for upload examples, normalization rules, limits and error codes. See the
+[development guide](docs/DEVELOPMENT.md) for the code layout, how to run tests
+and what to check when changing the service.
 
 ## Start locally
 
-Save Django's **RSA public key** as `env/local/jwt-public.pem`, including
-the PEM header and footer. Git ignores this local file. Keep the private
-signing key in Django. The cleaner verifies signatures locally.
+Local Compose joins the infrastructure project's external Docker network,
+`sms-panel`. Start the infrastructure project first so the network exists.
+If it uses a different name, export `NUMBER_CLEANER_NETWORK` in the shell
+that runs Compose. Other containers on the network can check the service
+at `http://number-cleaner:8085/number-api/health`.
 
-Run these commands from the repository root.
+Save Django's **RSA public key** as `env/local/jwt-public.pem`, including
+the PEM header and footer. Keep the private signing key in Django.
+
+Local Compose requires `env/local/number-cleaner.env`. From the repository
+root, copy the [template](env/local/number-cleaner.env.example) if the file
+is missing. If you already have an env file, check that it contains all three
+settings below. Git ignores the local env file and public key.
 
 ```sh
+cp -n env/local/number-cleaner.env.example env/local/number-cleaner.env
 docker compose -f docker-compose.local.yml config --quiet
 docker compose -f docker-compose.local.yml up -d --build --wait
 docker compose -f docker-compose.local.yml ps
-curl -fsS http://127.0.0.1:8085/health
+curl -fsS http://127.0.0.1:8085/number-api/health
 ```
 
-[Local Compose](docker-compose.local.yml) publishes the service at
-`http://127.0.0.1:8085` and mounts the public key read-only at
-`/env/local/jwt-public.pem`. A missing, empty or invalid key prevents startup.
+[Local Compose](docker-compose.local.yml) publishes port `8085` on **all host
+interfaces**. From another device on a trusted network, use
+`http://<dev-host>:8085/number-api/health`. Host firewall rules still apply.
+
+Compose mounts the public key read-only at `/env/local/jwt-public.pem`.
+A missing, empty or invalid key prevents startup.
 The service reads the key once. After replacing it, run
 `docker compose -f docker-compose.local.yml up -d --force-recreate --wait`.
 
-The health check calls `GET /health` without a token and expects HTTP 200.
+The health check calls `GET /number-api/health` without a token and expects HTTP 200.
 It works even when all upload slots are busy. To stop the service, run
 `docker compose -f docker-compose.local.yml down`.
 
-## Authentication
+## Deploy behind Nginx
 
-Send `Authorization: Bearer <access-token>` on each upload. Django issues
-15-minute RS256 access tokens. The cleaner accepts RS256 only, verifies
-the signature, requires an unexpired `exp` and honors `nbf` when present.
-If Django supplies [Simple JWT's token_type claim](https://django-rest-framework-simplejwt.readthedocs.io/en/latest/settings.html#token-type-claim),
-its value must be `access`. Refresh tokens marked `refresh` are rejected.
+[Production Compose](docker-compose.prod.yml) joins the infrastructure project's
+external Docker network, `sms-panel`. It publishes no host ports. Nginx reaches
+the service at `http://number-cleaner:8085` on that network.
 
-The check is stateless. The cleaner uses the signed expiration time and does
-not query revocation lists, check user status or issue new tokens. It does
-not require a particular issuer or audience. Send tokens over HTTPS and keep
-them out of URLs and logs.
+### Prepare production files
 
-## Local configuration
+Copy the [production template](env/prod/number-cleaner.env.example) and
+review the limits in `env/prod/number-cleaner.env`. The following commands
+validate the standalone production file without starting any containers.
 
-Compose uses the defaults below unless you override them in the
-Git-ignored `env/local/number-cleaner.env` using the
-[environment template](env/local/number-cleaner.env.example).
+```sh
+cp -n env/prod/number-cleaner.env.example env/prod/number-cleaner.env
+docker compose -f docker-compose.prod.yml config --quiet
+```
 
-| Variable | Default | Purpose |
+### Start the service
+
+Before deployment, save the **production Django RSA public key** at
+`env/prod/jwt-public.pem`. The container user (UID 65532) needs read access.
+Git ignores the env file and public key. Ensure the infrastructure network
+exists. If its name differs from `sms-panel`, export `NUMBER_CLEANER_NETWORK`
+in the shell that runs Compose.
+
+Use the production file on its own. Combining it with the local file would
+publish port `8085` on the host.
+
+```sh
+docker compose -f docker-compose.prod.yml up -d --build --wait
+docker compose -f docker-compose.prod.yml ps
+```
+
+### Route requests through Nginx
+
+Add this location to the infrastructure Nginx server on the same network.
+Keep `proxy_pass` free of a trailing slash so Go receives the full
+`/number-api/` path. The body limit allows 50 MiB of files plus 1 MiB of
+multipart overhead.
+
+```nginx
+location ^~ /number-api/ {
+    client_max_body_size 51m;
+    proxy_http_version 1.1;
+    proxy_request_buffering off;
+    proxy_buffering off;
+    proxy_read_timeout 360s;
+    proxy_pass http://number-cleaner:8085;
+}
+```
+
+After reloading Nginx, check `GET /number-api/health` on the public HTTPS
+origin. Expect HTTP 200 and `{"status":"ok"}`. When rotating the JWT public key,
+recreate the cleaner with `docker compose -f docker-compose.prod.yml up -d --force-recreate --wait`.
+Reload Nginx if the upstream container's IP changes.
+
+## Configuration
+
+The service reads all three settings from the process environment at startup.
+Missing or blank values prevent startup. Compose loads the file for the
+selected environment, `env/local/number-cleaner.env` or `env/prod/number-cleaner.env`.
+
+| Required variable | Local example | Purpose |
 | --- | --- | --- |
+| `NUMBER_CLEANER_JWT_PUBLIC_KEY_PATH` | `/env/local/jwt-public.pem` | Path to the RSA public key as seen by the running service. |
 | `NUMBER_CLEANER_MAX_FILE_MB` | `5` | Maximum size of **each file** in MiB. Accepts 1–5. |
 | `NUMBER_CLEANER_MAX_CONCURRENT` | `2` | Simultaneous requests, including upload and response time. Accepts 1–32. |
 
-A request accepts **1–10 non-empty files, up to 5 MiB each** by default.
+The production key path inside the container is `/env/prod/jwt-public.pem`.
+Both deployments mount only their own public key, read-only.
+
+With the example settings, a request accepts **1–10 non-empty files, up to 5 MiB each**.
 Ten full-size files total 50 MiB. The server allows an additional 1 MiB for
 multipart headers and boundaries. An eleventh file or any oversized file
 causes the entire batch to fail with HTTP 413.
 
 ## Request logs
 
-Run `docker logs -f sms-panel-number-cleaner` to follow requests. Each request
-writes one line to stdout when the handler finishes.
+To follow requests, run `docker compose -f docker-compose.local.yml logs -f`
+or `docker compose -f docker-compose.prod.yml logs -f`. Each request
+writes one line to stdout when the handler finishes. The service uses
+`Asia/Tehran` for console logs, including when run outside Docker.
 
 ```text
-time=2026-12-18T12:00:00.000Z level=INFO msg=request method=POST path=/clean status=200 peer_ip=172.20.0.6 duration=2ms
+time=2026-12-18T15:30:00.000+03:30 level=INFO msg=request method=POST path=/number-api/clean status=200 peer_ip=172.20.0.6 duration=2ms
 ```
 
 - `peer_ip` identifies the direct connection to Go, which may be the Docker
-  gateway. The service ignores forwarded IP headers.
-- `healthcheck=true` marks `GET /health` requests. To hide them, pipe the
+  gateway or Nginx. The service ignores forwarded IP headers.
+- `healthcheck=true` marks `GET /number-api/health` requests. To hide them, pipe the
   command through `grep -v 'healthcheck=true'`.
 - `aborted=true` marks an interrupted request. The status shows the code
   already written, or `0` if no response had started.
 
 Access logs omit query strings, authorization headers, upload filenames,
 file contents and response bodies.
-
-## Input and normalization
-
-- **TXT and CSV** use UTF-8 with an optional BOM. CSV supports commas,
-  semicolons, tabs and quoted fields. Each TXT line or non-empty table cell
-  is a record. Text headers count as invalid records.
-- **Excel** supports unencrypted XLS (Excel 97–2003 BIFF8) and XLSX workbooks.
-  The reader uses stored cell values and cached formula results. Store phone
-  numbers as text to preserve leading zeros.
-- **Digits and prefixes** can use ASCII, Persian or Arabic-Indic digits.
-  Spaces and punctuation between digits are allowed. The parser accepts ten
-  national digits starting with 1–9, optionally prefixed by `0`, `98`, `+98`
-  or `0098`. For example, `۰۹۳۷۳۶۶۴۰۹۹` and `+98 937 366 4099` both become
-  `09373664099`.
-- **Results** use 11 ASCII digits with a leading zero. Numbers starting with
-  `09` go into `mobiles` and other accepted numbers go into `phones`. The order
-  of valid numbers is unspecified. Validation checks the number's format
-  only. It cannot establish whether a number is assigned or reachable.
-
-One record can contain several numbers. The parser rejects records containing
-letters or invalid UTF-8. If it recovers a number from a numeric record with
-leftover digits, the number appears in the valid results and the whole record
-also appears in the `invalid` array. The array preserves input order and repeats.
-The text download includes only valid numbers.
-
-## Processing and limits
-
-Each request gets a private temporary directory. The service receives the
-whole batch before processing it, streams rows, and partitions normalized
-numbers into small buffers that spill to disk. It deduplicates one partition
-at a time. `/clean` writes valid numbers and invalid records to temporary
-lists before streaming JSON. `/clean/txt` streams numbers as it deduplicates
-them. It never creates a TXT result file or a download URL.
-
-Allow disk space for uploads, intermediate data and results in the container's
-writable layer. Excel metadata and shared strings also require memory.
-Temporary files are removed on completion, errors and cancellation. Forced
-termination can leave files in the container until it is removed.
-
-- Each batch allows 10 million records, 10 million extracted numbers, 256 MiB
-  of decoded data and 64 million worksheet positions including gaps.
-- A TXT line, CSV record or cell can be up to 256 KiB. Each workbook can
-  contain up to 256 sheets. XLSX archives allow 4,096 entries and 128 MiB
-  expanded in total, with a 32 MiB limit per entry outside the worksheets directory.
-- The server allows two minutes to read the request and five minutes for
-  upload and processing together. The HTTP write deadline is six minutes.
-- When all processing slots are busy, the service returns HTTP 429. Respect
-  `Retry-After` and rewind the file streams before retrying.
-
-## Development
-
-- [cmd/number-cleaner](cmd/number-cleaner) starts the server and runs the health check.
-- [internal/config](internal/config) reads the local key and environment settings.
-- [internal/server](internal/server) handles HTTP, authentication, logging and uploads.
-- [internal/cleaner](internal/cleaner) reads files, normalizes numbers and writes results.
-- [tests](tests) contains the tests and their sample workbooks.
-
-To run without Docker, set any environment overrides in your shell and run
-`go run ./cmd/number-cleaner` from the repository root. The key path is the
-same as for Compose.
-
-Run these checks with Go 1.27 and a C compiler for the race detector.
-The tests generate temporary RSA keys and leave the local key untouched.
-
-```sh
-go test -race ./...
-go vet ./...
-docker compose -f docker-compose.local.yml config --quiet
-```
-
-The synthetic [XLS](tests/testdata/contacts.xls) and [XLSX](tests/testdata/contacts.xlsx)
-fixtures contain the same two worksheets. The tests use them to verify that
-the two readers produce equivalent results.
