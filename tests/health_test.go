@@ -9,10 +9,10 @@ import (
 
 func TestHealth(t *testing.T) {
 	h := testHandler(1)
-	for _, header := range []string{"", "Bearer invalid"} {
+	for _, token := range []string{"", "invalid"} {
 		r := httptest.NewRequest("GET", healthPath, nil)
-		if header != "" {
-			r.Header.Set("Authorization", header)
+		if token != "" {
+			r.AddCookie(&http.Cookie{Name: accessCookie, Value: token})
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)

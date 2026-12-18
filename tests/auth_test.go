@@ -45,7 +45,7 @@ func testPublicKey(t *testing.T) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})
 }
 
-func TestAuthorization(t *testing.T) {
+func TestAccessCookie(t *testing.T) {
 	h := testHandler(1)
 	otherKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -57,15 +57,14 @@ func TestAuthorization(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return "Bearer " + raw
+		return raw
 	}
 	now := time.Now().Unix()
 	valid := jwt.MapClaims{"exp": now + 900}
 	invalid := map[string]string{
-		"missing":         "",
-		"missing scheme":  testToken,
-		"basic":           "Basic " + testToken,
-		"malformed":       "Bearer wrong",
+		"empty":           "",
+		"bearer prefix":   "Bearer " + testToken,
+		"malformed":       "wrong",
 		"wrong signature": sign(jwt.SigningMethodRS256, otherKey, valid),
 		"wrong algorithm": sign(jwt.SigningMethodRS512, testKey, valid),
 		"HMAC":            sign(jwt.SigningMethodHS256, testPublicKey(t), valid),
@@ -81,24 +80,45 @@ func TestAuthorization(t *testing.T) {
 		for name, bad := range invalid {
 			t.Run(path+"/"+name, func(t *testing.T) {
 				r := httptest.NewRequest(http.MethodPost, path, nil)
-				if bad != "" {
-					r.Header.Set("Authorization", bad)
-				}
+				r.AddCookie(&http.Cookie{Name: accessCookie, Value: bad})
 				w := httptest.NewRecorder()
 				h.ServeHTTP(w, r)
-				if w.Code != http.StatusUnauthorized || w.Header().Get("WWW-Authenticate") != `Bearer realm="number-cleaner"` ||
+				if w.Code != http.StatusUnauthorized || w.Header().Get("WWW-Authenticate") != "" ||
 					w.Header().Get("Content-Type") != "application/json" || w.Header().Get("Content-Disposition") != "" {
 					t.Fatalf("unexpected authentication response: %d %v", w.Code, w.Header())
 				}
 			})
 		}
 		r := request(t, path)
-		r.Header.Add("Authorization", "Bearer "+testToken)
-		perform(t, h, r, 401)
+		r.AddCookie(&http.Cookie{Name: accessCookie, Value: testToken})
+		perform(t, h, r, http.StatusUnauthorized)
+
 		r = request(t, path, part{"ok.txt", "09120000000"})
-		r.Header.Set("Authorization", sign(jwt.SigningMethodRS256, testKey, valid))
-		perform(t, h, r, 200)
+		r.Header.Set("Cookie", accessCookie+"="+sign(jwt.SigningMethodRS256, testKey, valid))
+		perform(t, h, r, http.StatusOK)
 		perform(t, h, httptest.NewRequest(http.MethodGet, path, nil), 405)
 	}
 	perform(t, h, request(t, "/number-api/validate"), 404)
+}
+
+func TestUploadsIgnoreAuthorizationHeader(t *testing.T) {
+	h := testHandler(1)
+	for _, path := range []string{cleanPath, textPath} {
+		t.Run(path, func(t *testing.T) {
+			file := part{"ok.txt", "09120000000"}
+			r := request(t, path, file)
+			r.Header.Del("Cookie")
+			r.Header.Set("Authorization", "Bearer "+testToken)
+			perform(t, h, r, http.StatusUnauthorized)
+
+			r = request(t, path, file)
+			r.Header.Set("Cookie", accessCookie+"=invalid")
+			r.Header.Set("Authorization", "Bearer "+testToken)
+			perform(t, h, r, http.StatusUnauthorized)
+
+			r = request(t, path, file)
+			r.Header.Set("Authorization", "Bearer invalid")
+			perform(t, h, r, http.StatusOK)
+		})
+	}
 }

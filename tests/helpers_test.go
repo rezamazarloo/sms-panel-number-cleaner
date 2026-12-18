@@ -15,9 +15,10 @@ import (
 )
 
 const (
-	healthPath = "/number-api/health"
-	cleanPath  = "/number-api/clean"
-	textPath   = "/number-api/clean/txt"
+	accessCookie = "sms_panel_access"
+	healthPath   = "/number-api/health"
+	cleanPath    = "/number-api/clean"
+	textPath     = "/number-api/clean/txt"
 )
 
 func testConfig(limit int) config.Config {
@@ -82,7 +83,7 @@ func request(t *testing.T, path string, files ...part) *http.Request {
 	r := httptest.NewRequest(http.MethodPost, path, io.MultiReader(body...))
 	r.ContentLength = size + int64(headers.Len())
 	r.Header.Set("Content-Type", writer.FormDataContentType())
-	r.Header.Set("Authorization", "Bearer "+testToken)
+	r.AddCookie(&http.Cookie{Name: accessCookie, Value: testToken})
 	return r
 }
 

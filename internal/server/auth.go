@@ -2,16 +2,11 @@ package server
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/golang-jwt/jwt/v5"
 )
 
-func (s *service) validAccessToken(header string) bool {
-	scheme, raw, ok := strings.Cut(header, " ")
-	if !ok || !strings.EqualFold(scheme, "Bearer") || raw == "" {
-		return false
-	}
+func (s *service) validAccessToken(raw string) bool {
 	claims := jwt.MapClaims{}
 	token, err := jwt.ParseWithClaims(raw, claims, func(*jwt.Token) (any, error) {
 		return s.publicKey, nil
@@ -26,10 +21,9 @@ func (s *service) validAccessToken(header string) bool {
 
 func (s *service) protect(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		headers := r.Header.Values("Authorization")
-		if len(headers) != 1 || !s.validAccessToken(headers[0]) {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="number-cleaner"`)
-			failure(w, http.StatusUnauthorized, "valid bearer token required")
+		cookies := r.CookiesNamed("sms_panel_access")
+		if len(cookies) != 1 || !s.validAccessToken(cookies[0].Value) {
+			failure(w, http.StatusUnauthorized, "valid access token required")
 			return
 		}
 		next(w, r)

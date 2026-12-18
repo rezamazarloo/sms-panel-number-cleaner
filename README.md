@@ -10,8 +10,10 @@ valid numbers across all files, worksheets and columns in that batch.
 | `POST /number-api/clean` | JSON counts, unique `mobiles` and `phones`, and the original `invalid` records |
 | `POST /number-api/clean/txt` | Plain text attachment with one unique valid number per line |
 
-Only the upload endpoints require a Django-issued JWT access token. See the [API guide](docs/API.md)
-for upload examples, normalization rules, limits and error codes. See the
+Only the upload endpoints require authentication. Django must set the JWT
+access token in the `sms_panel_access` HttpOnly cookie with a path that covers
+`/number-api/`. See the [API guide](docs/API.md) for upload examples,
+normalization rules, limits and error codes. See the
 [development guide](docs/DEVELOPMENT.md) for the code layout, how to run tests
 and what to check when changing the service.
 
@@ -165,5 +167,5 @@ time=2026-12-18T15:30:00.000+03:30 level=INFO msg=request method=POST path=/numb
 - `aborted=true` marks an interrupted request. The status shows the code
   already written, or `0` if no response had started.
 
-Access logs omit query strings, authorization headers, upload filenames,
-file contents and response bodies.
+Access logs omit query strings, cookies, authorization headers, upload
+filenames, file contents and response bodies.

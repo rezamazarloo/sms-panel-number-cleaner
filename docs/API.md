@@ -22,8 +22,15 @@ curl -fsS http://127.0.0.1:8085/number-api/health
 
 ## Authentication
 
-Send `Authorization: Bearer <access-token>` on each upload. Django issues
-15-minute RS256 access tokens. The cleaner accepts RS256 only, verifies
+Both upload endpoints read the raw JWT from the `sms_panel_access` cookie.
+The cleaner ignores the `Authorization` header and rejects duplicate
+`sms_panel_access` cookies.
+
+Django must set the cookie with `HttpOnly` and a path that covers
+`/number-api/` (for example, `Path=/`). Use `Secure` in production.
+The browser sends the cookie automatically on same-origin requests.
+
+Django issues 15-minute RS256 access tokens. The cleaner accepts RS256 only, verifies
 the signature, requires an unexpired `exp` and honors `nbf` when present.
 If Django supplies [Simple JWT's token_type claim](https://django-rest-framework-simplejwt.readthedocs.io/en/latest/settings.html#token-type-claim),
 its value must be `access`. Refresh tokens marked `refresh` are rejected.
@@ -57,7 +64,7 @@ With a current Django access token in `ACCESS_TOKEN`, run this from the host.
 Change the path to `/number-api/clean/txt` to print just the numbers.
 
 ```sh
-printf 'Authorization: Bearer %s\n' "$ACCESS_TOKEN" |
+printf 'Cookie: sms_panel_access=%s\n' "$ACCESS_TOKEN" |
   curl -sS -H @- -F 'file=@contacts.txt' http://127.0.0.1:8085/number-api/clean
 ```
 
@@ -120,16 +127,16 @@ the service returns HTTP 200 with an empty body.
 ```
 
 The service streams the body without saving a TXT file. In a browser,
-pass the selected files and access token to this function to receive a
+pass the selected files to this function to receive a
 [Blob](https://developer.mozilla.org/en-US/docs/Web/API/Response/blob).
 
 ```js
-async function cleanAsText(files, accessToken) {
+async function cleanAsText(files) {
   const body = new FormData()
   for (const file of files) body.append("file", file)
   const response = await fetch("/number-api/clean/txt", {
     method: "POST",
-    headers: { Authorization: `Bearer ${accessToken}` },
+    credentials: "same-origin",
     body,
   })
   if (!response.ok) throw new Error(`Number cleaning failed (HTTP ${response.status})`)
@@ -176,7 +183,7 @@ The text download includes only valid numbers.
 ## Errors
 
 Both upload routes return service errors as JSON, for example
-`{"error":"valid bearer token required"}`.
+`{"error":"valid access token required"}`.
 
 | Status | Meaning |
 | --- | --- |
