@@ -8,7 +8,7 @@ valid numbers across all files, worksheets and columns in that batch.
 | --- | --- |
 | `GET /number-api/health` | HTTP 200 with `{"status":"ok"}` |
 | `POST /number-api/clean` | JSON counts, unique `mobiles` and `phones`, and the original `invalid` records |
-| `POST /number-api/clean/txt` | Plain text attachment with one unique valid number per line |
+| `POST /number-api/clean/txt` | Plain text attachment with one unique valid mobile number per line |
 
 Only the upload endpoints require authentication. Django must set the JWT
 access token in the `sms_panel_access` HttpOnly cookie with a path that covers

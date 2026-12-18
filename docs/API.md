@@ -9,7 +9,7 @@ the old unprefixed paths return HTTP 404.
 | --- | --- |
 | `GET /number-api/health` | HTTP 200 with `{"status":"ok"}` |
 | `POST /number-api/clean` | JSON counts, unique mobile and landline numbers, and invalid records |
-| `POST /number-api/clean/txt` | Plain text download of all unique valid numbers |
+| `POST /number-api/clean/txt` | Plain text download of unique valid mobile numbers only |
 
 ## GET /number-api/health
 
@@ -80,7 +80,7 @@ entire batch. Retry with all files. A truncated multipart body returns HTTP 400
 if the connection still allows a response.
 
 With a current Django access token in `ACCESS_TOKEN`, run this from the host.
-Change the path to `/number-api/clean/txt` to print just the numbers.
+Change the path to `/number-api/clean/txt` to print only the unique valid mobile numbers.
 
 ```sh
 printf 'Cookie: sms_panel_access=%s\n' "$ACCESS_TOKEN" |
@@ -136,13 +136,13 @@ The extra digit also puts the entire line in `invalid`.
 ## POST /number-api/clean/txt
 
 A successful response is a `text/plain; charset=utf-8` attachment named
-`valid-numbers.txt`. Each line contains one unique 11-digit number. Mobiles
-and landlines appear together in unspecified order. If no numbers are valid,
+`valid-numbers.txt`. It contains the same unique valid numbers as the JSON
+`mobiles` array, one 11-digit number starting with `09` per line, in unspecified
+order. Landlines are excluded. If the upload contains no valid mobile numbers,
 the service returns HTTP 200 with an empty body.
 
 ```text
 09373664099
-02112345678
 ```
 
 The service streams the body without saving a TXT file. In a browser,
@@ -187,7 +187,7 @@ One record can contain several numbers. The parser rejects records containing
 letters or invalid UTF-8. If it recovers a number from a numeric record with
 leftover digits, the number appears in the valid results and the whole record
 also appears in the `invalid` array. The array preserves input order and repeats.
-The text download includes only valid numbers.
+The text download includes only unique valid mobile numbers.
 
 ## Processing limits
 

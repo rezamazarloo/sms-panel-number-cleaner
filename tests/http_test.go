@@ -70,11 +70,18 @@ func TestBatch(t *testing.T) {
 	}
 	lines := strings.Split(strings.TrimSuffix(w.Body.String(), "\n"), "\n")
 	slices.Sort(lines)
-	if !slices.Equal(lines, slices.Concat(result.Phones, result.Mobiles)) {
+	if !slices.Equal(lines, result.Mobiles) {
 		t.Fatalf("unexpected text download: %q", lines)
 	}
 	if entries, err := os.ReadDir(tmp); err != nil || len(entries) != 0 {
 		t.Fatal("request files were not cleaned up")
+	}
+}
+
+func TestTextLandlinesOnly(t *testing.T) {
+	r := request(t, textPath, part{"landlines.txt", "02112345678\n+982123456789\n"})
+	if data := perform(t, testHandler(1), r, http.StatusOK); len(data) != 0 {
+		t.Fatalf("expected empty download for landlines, got %q", data)
 	}
 }
 

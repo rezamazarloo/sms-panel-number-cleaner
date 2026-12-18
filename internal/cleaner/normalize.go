@@ -87,6 +87,11 @@ func candidate(d []byte) bool {
 	}
 }
 
+// A mobile's ten national digits start with 9.
+func isMobile(key uint64) bool {
+	return key >= 9_000_000_000
+}
+
 // A canonical key stores the ten significant digits. Restore the trunk
 // prefix only when serializing, so numbers remain strings in JSON.
 func national(d []byte) uint64 {

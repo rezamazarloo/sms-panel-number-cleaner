@@ -10,7 +10,7 @@ import (
 	"number-cleaner/internal/tempfile"
 )
 
-// Write each number directly to the response without creating a result file.
+// Write each mobile number directly to the response without creating a result file.
 func (b *Batch) writeText(w io.Writer) error {
 	out := bufio.NewWriterSize(w, 32<<10)
 	var line [12]byte
@@ -28,7 +28,7 @@ func (b *Batch) writeText(w io.Writer) error {
 
 func (b *Batch) prepareJSON() error {
 	err := b.forEachUnique(func(key uint64) error {
-		if key >= 9_000_000_000 {
+		if isMobile(key) {
 			b.counts.Mobiles++
 			return b.mobiles.appendNumber(b.dir, key)
 		}

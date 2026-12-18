@@ -126,6 +126,9 @@ func (b *Batch) add(key uint64) error {
 	if b.counts.Valid > maxNumbers {
 		return ErrLimit
 	}
+	if b.format == Text && !isMobile(key) {
+		return nil
+	}
 	index := maphash.Comparable(b.seed, key) % uint64(len(b.shards))
 	s := &b.shards[index]
 	s.data = binary.LittleEndian.AppendUint64(s.data, key)
