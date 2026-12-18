@@ -14,6 +14,12 @@ import (
 	"number-cleaner/internal/server"
 )
 
+const (
+	healthPath = "/number-api/health"
+	cleanPath  = "/number-api/clean"
+	textPath   = "/number-api/clean/txt"
+)
+
 func testConfig(limit int) config.Config {
 	return config.Config{
 		PublicKey:     &testKey.PublicKey,
@@ -37,7 +43,7 @@ type cleanResult struct {
 
 func clean(t *testing.T, h http.Handler, files ...part) cleanResult {
 	t.Helper()
-	data := perform(t, h, request(t, "/clean", files...), http.StatusOK)
+	data := perform(t, h, request(t, cleanPath, files...), http.StatusOK)
 	var got cleanResult
 	if err := json.Unmarshal(data, &got); err != nil {
 		t.Fatal(err)

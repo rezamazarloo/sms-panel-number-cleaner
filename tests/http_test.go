@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -17,6 +19,14 @@ import (
 
 	"number-cleaner/internal/server"
 )
+
+func TestUnprefixedRoutesReturnNotFound(t *testing.T) {
+	h := testHandler(1)
+	perform(t, h, httptest.NewRequest(http.MethodGet, "/health", nil), http.StatusNotFound)
+	for _, path := range []string{"/clean", "/clean/txt"} {
+		perform(t, h, httptest.NewRequest(http.MethodPost, path, nil), http.StatusNotFound)
+	}
+}
 
 func TestBatch(t *testing.T) {
 	tmp := t.TempDir()
@@ -52,7 +62,7 @@ func TestBatch(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, request(t, "/clean/txt", files...))
+	h.ServeHTTP(w, request(t, textPath, files...))
 	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "text/plain; charset=utf-8" ||
 		w.Header().Get("Content-Disposition") != `attachment; filename="valid-numbers.txt"` ||
 		w.Header().Get("Cache-Control") != "no-store" {
@@ -70,11 +80,11 @@ func TestBatch(t *testing.T) {
 
 func TestNoNumbers(t *testing.T) {
 	h := testHandler(1)
-	data := perform(t, h, request(t, "/clean", part{"x.txt", "nope\n123\n"}), 200)
+	data := perform(t, h, request(t, cleanPath, part{"x.txt", "nope\n123\n"}), 200)
 	if string(data) != `{"counts":{"records":2,"invalid":2,"valid":0,"duplicates":0,"unique":0,"mobiles":0,"phones":0},"mobiles":[],"phones":[],"invalid":["nope","123"]}`+"\n" {
 		t.Fatalf("unexpected empty response %s", data)
 	}
-	if data := perform(t, h, request(t, "/clean/txt", part{"x.txt", "nope\n123\n"}), 200); len(data) != 0 {
+	if data := perform(t, h, request(t, textPath, part{"x.txt", "nope\n123\n"}), 200); len(data) != 0 {
 		t.Fatalf("expected empty download, got %q", data)
 	}
 }
@@ -153,26 +163,26 @@ func TestRequestFailures(t *testing.T) {
 		{part{"long.txt", strings.Repeat("1", maxRecord+1)}, 413},
 		{part{"long.csv", strings.Repeat("1", maxRecord+1)}, 413},
 	} {
-		for _, path := range []string{"/clean", "/clean/txt"} {
+		for _, path := range []string{cleanPath, textPath} {
 			data := perform(t, h, request(t, path, valid, tc.file), tc.status)
 			if !json.Valid(data) || bytes.Contains(data, []byte(valid.data)) {
 				t.Errorf("%s returned a partial or non-JSON response on failure", path)
 			}
 		}
 	}
-	perform(t, h, request(t, "/clean"), 400)
-	bad := request(t, "/clean", valid)
+	perform(t, h, request(t, cleanPath), 400)
+	bad := request(t, cleanPath, valid)
 	bad.Header.Set("Content-Type", "text/plain")
 	perform(t, h, bad, 415)
 	cfg := testConfig(1)
 	cfg.MaxFileBytes = 512
 	h = server.New(cfg, slog.New(slog.DiscardHandler))
-	epilogue := request(t, "/clean", valid)
+	epilogue := request(t, cleanPath, valid)
 	epilogue.ContentLength = -1
 	epilogue.Body = io.NopCloser(io.MultiReader(epilogue.Body, strings.NewReader(strings.Repeat("x", (1<<20)+10*512))))
 	perform(t, h, epilogue, 413)
 	for _, chunked := range []bool{false, true} {
-		r := request(t, "/clean/txt", part{"big.txt", strings.Repeat("1", 2048)})
+		r := request(t, textPath, part{"big.txt", strings.Repeat("1", 2048)})
 		if chunked {
 			r.ContentLength = -1
 		}
@@ -180,6 +190,43 @@ func TestRequestFailures(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(tmp); err != nil || len(entries) != 0 {
 		t.Fatal("failed requests left files behind")
+	}
+}
+
+type disconnectReader func()
+
+func (disconnect disconnectReader) Read([]byte) (int, error) {
+	disconnect()
+	return 0, io.ErrUnexpectedEOF
+}
+
+func TestInterruptedUpload(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("TMP", tmp)
+	h := testHandler(1)
+	first := part{"first.txt", "09373664099"}
+	for _, path := range []string{cleanPath, textPath} {
+		r := request(t, path, first, part{"second.txt", strings.Repeat("x", 32<<10)})
+		// Interrupt the second file after several multipart read buffers.
+		partial := io.LimitReader(r.Body, r.ContentLength-(16<<10))
+		disconnected := false
+		r.Body = io.NopCloser(io.MultiReader(partial, disconnectReader(func() {
+			disconnected = true
+			if runtime.GOOS != "windows" {
+				files, err := filepath.Glob(filepath.Join(tmp, "number-cleaner-*", "*"))
+				if err != nil || len(files) != 0 {
+					t.Error("upload files were still linked during a partial upload")
+				}
+			}
+		})))
+		data := perform(t, h, r, http.StatusBadRequest)
+		if !disconnected || !json.Valid(data) || bytes.Contains(data, []byte(first.data)) {
+			t.Errorf("%s did not reject the entire interrupted batch", path)
+		}
+		if entries, err := os.ReadDir(tmp); err != nil || len(entries) != 0 {
+			t.Errorf("%s left request data behind after disconnect", path)
+		}
 	}
 }
 
@@ -191,9 +238,9 @@ func TestUploadLimits(t *testing.T) {
 	over := part{"over.txt", full.data + "x"}
 	tenFiles := slices.Repeat([]part{full}, 10)
 	elevenFiles := slices.Repeat([]part{{"small.txt", "09120000000"}}, 11)
-	for _, path := range []string{"/clean", "/clean/txt"} {
+	for _, path := range []string{cleanPath, textPath} {
 		data := perform(t, h, request(t, path, tenFiles...), http.StatusOK)
-		if path == "/clean" {
+		if path == cleanPath {
 			var result cleanResult
 			if err := json.Unmarshal(data, &result); err != nil || result.Counts.Valid != 10*5*1024 ||
 				result.Counts.Unique != 1 || result.Invalid == nil || len(result.Invalid) != 0 {
@@ -204,7 +251,7 @@ func TestUploadLimits(t *testing.T) {
 		}
 		perform(t, h, request(t, path, elevenFiles...), http.StatusRequestEntityTooLarge)
 		r := request(t, path, part{"small.txt", "09120000000"}, over)
-		if path == "/clean/txt" {
+		if path == textPath {
 			r.ContentLength = -1
 		}
 		data = perform(t, h, r, http.StatusRequestEntityTooLarge)
@@ -230,7 +277,7 @@ func TestCompressedLimit(t *testing.T) {
 	if err := z.Close(); err != nil {
 		t.Fatal(err)
 	}
-	perform(t, testHandler(1), request(t, "/clean/txt", part{"compressed.xlsx", data.String()}), 413)
+	perform(t, testHandler(1), request(t, textPath, part{"compressed.xlsx", data.String()}), 413)
 }
 
 func TestConcurrentUploads(t *testing.T) {
@@ -242,7 +289,7 @@ func TestConcurrentUploads(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			n := fmt.Sprintf("0912%07d", i)
-			r := request(t, "/clean", part{"same.txt", strings.Repeat(n+"\n", 5000)})
+			r := request(t, cleanPath, part{"same.txt", strings.Repeat(n+"\n", 5000)})
 			<-start
 			data := perform(t, h, r, 200)
 			var result cleanResult

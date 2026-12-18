@@ -3,7 +3,7 @@ package tests
 import (
 	"context"
 	"os"
-	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -44,14 +44,10 @@ func checkRecord(t *testing.T, input string, want []string, invalid bool) {
 
 func TestSpillAndTextDownload(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "upload.txt")
 	data := strings.Repeat("09373664099\nbad\n", 10000)
-	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
-		t.Fatal(err)
-	}
 	b := cleaner.NewBatch(context.Background(), dir, cleaner.Text)
 	defer b.Close()
-	if err := b.Load([]cleaner.Upload{{Path: path, Ext: ".txt", Size: int64(len(data))}}); err != nil {
+	if err := b.Load([]cleaner.Upload{{File: strings.NewReader(data), Ext: ".txt", Size: int64(len(data))}}); err != nil {
 		t.Fatal(err)
 	}
 	var out strings.Builder
@@ -61,7 +57,9 @@ func TestSpillAndTextDownload(t *testing.T) {
 	if out.String() != "09373664099\n" {
 		t.Fatal("disk and in-memory records did not deduplicate together")
 	}
-	if lists, err := filepath.Glob(filepath.Join(dir, "list-*")); err != nil || len(lists) != 0 {
-		t.Fatal("text download created JSON lists")
+	if runtime.GOOS != "windows" {
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+			t.Fatal("spill files were still linked while the batch was open")
+		}
 	}
 }

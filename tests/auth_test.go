@@ -77,7 +77,7 @@ func TestAuthorization(t *testing.T) {
 		"future":          sign(jwt.SigningMethodRS256, testKey, jwt.MapClaims{"exp": now + 900, "nbf": now + 60}),
 		"refresh":         sign(jwt.SigningMethodRS256, testKey, jwt.MapClaims{"exp": now + 900, "token_type": "refresh"}),
 	}
-	for _, path := range []string{"/clean", "/clean/txt"} {
+	for _, path := range []string{cleanPath, textPath} {
 		for name, bad := range invalid {
 			t.Run(path+"/"+name, func(t *testing.T) {
 				r := httptest.NewRequest(http.MethodPost, path, nil)
@@ -100,5 +100,5 @@ func TestAuthorization(t *testing.T) {
 		perform(t, h, r, 200)
 		perform(t, h, httptest.NewRequest(http.MethodGet, path, nil), 405)
 	}
-	perform(t, h, request(t, "/validate"), 404)
+	perform(t, h, request(t, "/number-api/validate"), 404)
 }

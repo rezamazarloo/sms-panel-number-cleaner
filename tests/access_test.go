@@ -21,12 +21,12 @@ func TestAccessLog(t *testing.T) {
 		r      *http.Request
 		status int
 	}{
-		{request(t, "/clean?key=private-query", file), 200},
-		{request(t, "/clean/txt", file), 200},
-		{request(t, "/clean"), 400},
-		{httptest.NewRequest("POST", "/clean", nil), 401},
-		{httptest.NewRequest("POST", "/missing", nil), 404},
-		{httptest.NewRequest("GET", "/clean", nil), 405},
+		{request(t, cleanPath+"?key=private-query", file), 200},
+		{request(t, textPath, file), 200},
+		{request(t, cleanPath), 400},
+		{httptest.NewRequest("POST", cleanPath, nil), 401},
+		{httptest.NewRequest("POST", "/number-api/missing", nil), 404},
+		{httptest.NewRequest("GET", cleanPath, nil), 405},
 	} {
 		logs.Reset()
 		r := tc.r
@@ -49,7 +49,7 @@ func TestAccessLog(t *testing.T) {
 func TestHealthcheckLog(t *testing.T) {
 	var logs bytes.Buffer
 	h := server.New(testConfig(1), slog.New(slog.NewTextHandler(&logs, nil)))
-	r := httptest.NewRequest("GET", "/health", nil)
+	r := httptest.NewRequest("GET", healthPath, nil)
 	perform(t, h, r, 200)
 	if !strings.Contains(logs.String(), "healthcheck=true") {
 		t.Errorf("unmarked health check: %q", logs.String())
@@ -69,5 +69,5 @@ func TestAbortedResponseLog(t *testing.T) {
 			t.Errorf("lost response abort or incorrect log: %q", logs.String())
 		}
 	}()
-	h.ServeHTTP(failedWriter{httptest.NewRecorder()}, request(t, "/clean", part{"x.txt", "bad"}))
+	h.ServeHTTP(failedWriter{httptest.NewRecorder()}, request(t, cleanPath, part{"x.txt", "bad"}))
 }

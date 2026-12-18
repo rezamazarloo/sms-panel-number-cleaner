@@ -4,25 +4,24 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"number-cleaner/internal/config"
 )
 
-const publicKeyFile = "env/local/jwt-public.pem"
-
-func setupLocalEnv(t *testing.T) {
+func setupConfigEnv(t *testing.T) string {
 	t.Helper()
-	t.Chdir(t.TempDir())
-	if err := os.MkdirAll("env/local", 0700); err != nil {
-		t.Fatal(err)
-	}
+	path := filepath.Join(t.TempDir(), "verification.pem")
+	t.Setenv("NUMBER_CLEANER_JWT_PUBLIC_KEY_PATH", path)
+	t.Setenv("NUMBER_CLEANER_MAX_FILE_MB", "3")
+	t.Setenv("NUMBER_CLEANER_MAX_CONCURRENT", "4")
+	return path
 }
 
 func TestConfig(t *testing.T) {
-	t.Setenv("NUMBER_CLEANER_MAX_FILE_MB", "5")
-	t.Setenv("NUMBER_CLEANER_MAX_CONCURRENT", "2")
-	setupLocalEnv(t)
+	publicKeyFile := setupConfigEnv(t)
 	if err := os.WriteFile(publicKeyFile, testPublicKey(t), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -30,8 +29,8 @@ func TestConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.PublicKey.Equal(&testKey.PublicKey) || cfg.MaxFileBytes != 5<<20 || cfg.MaxConcurrent != 2 {
-		t.Fatal("unexpected local configuration")
+	if !cfg.PublicKey.Equal(&testKey.PublicKey) || cfg.MaxFileBytes != 3<<20 || cfg.MaxConcurrent != 4 {
+		t.Fatal("configuration did not match the environment")
 	}
 	t.Setenv("NUMBER_CLEANER_MAX_FILE_MB", "6")
 	if _, err := config.Load(); err == nil {
@@ -44,8 +43,33 @@ func TestConfig(t *testing.T) {
 	}
 }
 
+func TestRequiredConfigEnv(t *testing.T) {
+	publicKeyFile := setupConfigEnv(t)
+	if err := os.WriteFile(publicKeyFile, testPublicKey(t), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{
+		"NUMBER_CLEANER_JWT_PUBLIC_KEY_PATH",
+		"NUMBER_CLEANER_MAX_FILE_MB",
+		"NUMBER_CLEANER_MAX_CONCURRENT",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "  ")
+			if _, err := config.Load(); err == nil || !strings.Contains(err.Error(), name) {
+				t.Fatalf("expected a configuration error for blank %s, got %v", name, err)
+			}
+			if err := os.Unsetenv(name); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := config.Load(); err == nil || !strings.Contains(err.Error(), name) {
+				t.Fatalf("expected a configuration error for missing %s, got %v", name, err)
+			}
+		})
+	}
+}
+
 func TestPublicKeyRequired(t *testing.T) {
-	setupLocalEnv(t)
+	publicKeyFile := setupConfigEnv(t)
 	if _, err := config.Load(); err == nil {
 		t.Fatal("started without a public key")
 	}

@@ -10,7 +10,7 @@ import (
 func TestHealth(t *testing.T) {
 	h := testHandler(1)
 	for _, header := range []string{"", "Bearer invalid"} {
-		r := httptest.NewRequest("GET", "/health", nil)
+		r := httptest.NewRequest("GET", healthPath, nil)
 		if header != "" {
 			r.Header.Set("Authorization", header)
 		}
@@ -21,7 +21,7 @@ func TestHealth(t *testing.T) {
 			t.Fatalf("unexpected health response: %d %v %s", w.Code, w.Header(), w.Body)
 		}
 	}
-	perform(t, h, httptest.NewRequest("POST", "/health", nil), http.StatusMethodNotAllowed)
+	perform(t, h, httptest.NewRequest("POST", healthPath, nil), http.StatusMethodNotAllowed)
 }
 
 type probeWriter struct {
@@ -40,11 +40,11 @@ func TestHealthWhileBusy(t *testing.T) {
 	// Probe during the first response, while its handler still owns the only slot.
 	probed := false
 	w := probeWriter{httptest.NewRecorder(), func() {
-		perform(t, h, request(t, "/clean/txt", file), http.StatusTooManyRequests)
-		perform(t, h, httptest.NewRequest("GET", "/health", nil), http.StatusOK)
+		perform(t, h, request(t, textPath, file), http.StatusTooManyRequests)
+		perform(t, h, httptest.NewRequest("GET", healthPath, nil), http.StatusOK)
 		probed = true
 	}}
-	h.ServeHTTP(w, request(t, "/clean", file))
+	h.ServeHTTP(w, request(t, cleanPath, file))
 	if !probed {
 		t.Fatal("response was never written")
 	}
