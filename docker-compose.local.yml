@@ -1,0 +1,41 @@
+services:
+    number-cleaner:
+        container_name: sms-panel-number-cleaner
+        build:
+            context: .
+            dockerfile: Dockerfile
+        restart: unless-stopped
+        read_only: true
+        tmpfs:
+            - /tmp:uid=65532,gid=65532,mode=0700,noexec,nosuid,nodev
+        env_file:
+            - path: ./env/local/number-cleaner.env
+              required: true
+        volumes:
+            - type: bind
+              source: ./env/local/jwt-public.pem
+              target: /env/local/jwt-public.pem
+              read_only: true
+              bind:
+                  create_host_path: false
+                  propagation: rprivate
+        cap_drop:
+            - ALL
+        security_opt:
+            - no-new-privileges:true
+        stop_grace_period: 5m10s
+        healthcheck:
+            test: ["CMD", "/number-cleaner", "healthcheck"]
+            interval: 15s
+            timeout: 5s
+            retries: 3
+            start_period: 5s
+        ports:
+            - "8085:8085"
+        networks:
+            - sms-panel
+
+networks:
+    sms-panel:
+        external: true
+        name: ${NUMBER_CLEANER_NETWORK:-sms-panel}
