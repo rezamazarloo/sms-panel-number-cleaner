@@ -1,0 +1,6 @@
+/env/local/*.env
+/env/local/jwt-public.pem
+.env
+/number-cleaner
+/number-cleaner.exe
+/coverage.out
