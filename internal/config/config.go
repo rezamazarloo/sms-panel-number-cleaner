@@ -10,7 +10,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-const maxFileMiB = 5
+const maxFileMiB = 30
 
 type Config struct {
 	PublicKey     *rsa.PublicKey

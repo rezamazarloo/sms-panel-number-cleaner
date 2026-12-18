@@ -32,11 +32,19 @@ func TestConfig(t *testing.T) {
 	if !cfg.PublicKey.Equal(&testKey.PublicKey) || cfg.MaxFileBytes != 3<<20 || cfg.MaxConcurrent != 4 {
 		t.Fatal("configuration did not match the environment")
 	}
-	t.Setenv("NUMBER_CLEANER_MAX_FILE_MB", "6")
-	if _, err := config.Load(); err == nil {
-		t.Fatal("accepted a per-file limit above 5 MiB")
+	t.Setenv("NUMBER_CLEANER_MAX_FILE_MB", "30")
+	cfg, err = config.Load()
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Setenv("NUMBER_CLEANER_MAX_FILE_MB", "5")
+	if cfg.MaxFileBytes != 30<<20 {
+		t.Fatalf("got %d bytes, want 30 MiB", cfg.MaxFileBytes)
+	}
+	t.Setenv("NUMBER_CLEANER_MAX_FILE_MB", "31")
+	if _, err := config.Load(); err == nil {
+		t.Fatal("accepted a per-file limit above 30 MiB")
+	}
+	t.Setenv("NUMBER_CLEANER_MAX_FILE_MB", "30")
 	t.Setenv("NUMBER_CLEANER_MAX_CONCURRENT", "0")
 	if _, err := config.Load(); err == nil {
 		t.Fatal("accepted zero concurrency")

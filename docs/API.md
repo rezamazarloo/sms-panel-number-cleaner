@@ -39,10 +39,14 @@ Both POST endpoints reject missing, invalid or expired tokens with HTTP 401
 before processing the request. Use `multipart/form-data` and repeat the `file`
 field for each TXT, CSV, XLS or XLSX upload.
 
-Send **1–10 non-empty files**. Both example configurations allow **5 MiB
-(5,242,880 bytes) per file**, or 50 MiB of file data across ten files.
-Deployments can lower the per-file limit. An extra file or any oversized
-file causes the whole request to fail with HTTP 413.
+Send **1–10 non-empty files**. Both example configurations allow **30 MiB
+(31,457,280 bytes) per file**, or 300 MiB of file data across ten files.
+The request body limit includes an additional 1 MiB for multipart headers
+and boundaries. Deployments can lower the per-file limit.
+
+The [processing limits](#processing-limits) apply separately. For example,
+a batch that fits the upload limit can still exceed **256 MiB of decoded
+data**. Exceeding either limit rejects the whole request with HTTP 413.
 
 All files and worksheets are processed together, with valid numbers deduplicated
 across the whole request. If the upload is interrupted, the service discards the

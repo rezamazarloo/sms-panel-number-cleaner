@@ -5,13 +5,18 @@ services:
             context: .
             dockerfile: Dockerfile
         restart: unless-stopped
+        mem_limit: 256m
+        mem_reservation: 64m
+        cpus: 0.50
+        pids_limit: 100
         read_only: true
-        tmpfs:
-            - /tmp:uid=65532,gid=65532,mode=0700,noexec,nosuid,nodev
         env_file:
             - path: ./env/local/number-cleaner.env
               required: true
         volumes:
+            - type: volume
+              source: local-tmp
+              target: /tmp
             - type: bind
               source: ./env/local/jwt-public.pem
               target: /env/local/jwt-public.pem
@@ -34,6 +39,9 @@ services:
             - "8085:8085"
         networks:
             - sms-panel
+
+volumes:
+    local-tmp:
 
 networks:
     sms-panel:

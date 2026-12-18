@@ -89,12 +89,12 @@ docker compose -f docker-compose.prod.yml ps
 
 Add this location to the infrastructure Nginx server on the same network.
 Keep `proxy_pass` free of a trailing slash so Go receives the full
-`/number-api/` path. The body limit allows 50 MiB of files plus 1 MiB of
-multipart overhead.
+`/number-api/` path. With the example settings, allow 300 MiB of file data
+plus 1 MiB for multipart headers and boundaries.
 
 ```nginx
 location ^~ /number-api/ {
-    client_max_body_size 51m;
+    client_max_body_size 301m;
     proxy_http_version 1.1;
     proxy_request_buffering off;
     proxy_buffering off;
@@ -117,16 +117,35 @@ selected environment, `env/local/number-cleaner.env` or `env/prod/number-cleaner
 | Required variable | Local example | Purpose |
 | --- | --- | --- |
 | `NUMBER_CLEANER_JWT_PUBLIC_KEY_PATH` | `/env/local/jwt-public.pem` | Path to the RSA public key as seen by the running service. |
-| `NUMBER_CLEANER_MAX_FILE_MB` | `5` | Maximum size of **each file** in MiB. Accepts 1–5. |
+| `NUMBER_CLEANER_MAX_FILE_MB` | `30` | Maximum size of **each file** in MiB. Accepts 1–30. |
 | `NUMBER_CLEANER_MAX_CONCURRENT` | `2` | Simultaneous requests, including upload and response time. Accepts 1–32. |
 
 The production key path inside the container is `/env/prod/jwt-public.pem`.
 Both deployments mount only their own public key, read-only.
 
-With the example settings, a request accepts **1–10 non-empty files, up to 5 MiB each**.
-Ten full-size files total 50 MiB. The server allows an additional 1 MiB for
-multipart headers and boundaries. An eleventh file or any oversized file
-causes the entire batch to fail with HTTP 413.
+With the example settings, send **1–10 non-empty files, up to 30 MiB each**.
+The server sets the request body limit to ten times the per-file limit plus
+1 MiB for multipart headers and boundaries. If you change the per-file limit,
+adjust Nginx’s `client_max_body_size` to match.
+
+The [processing limits](docs/API.md#processing-limits) still apply, including
+**256 MiB of decoded data per batch**. Exceeding an upload or processing
+limit rejects the entire batch with HTTP 413.
+
+## Memory and temporary storage
+
+Both Compose files set a **256 MiB memory limit** and a **64 MiB reservation**.
+The container runs as UID 65532 with a read-only root filesystem. Compose
+mounts a separate disk-backed volume at `/tmp` in each environment
+(`local-tmp` or `prod-tmp`). Linux can use available RAM to cache these files
+and reclaim that memory as needed.
+
+The cleaner stages uploads, deduplication shards and JSON results in this
+volume. On Linux it unlinks each temporary file as soon as it opens it, so
+the space is released when the file closes, even if the process exits.
+The volume itself survives container recreation. Monitor free space on the
+Docker host. Two concurrent batches can use 600 MiB for uploads alone,
+plus space for shards and results.
 
 ## Request logs
 

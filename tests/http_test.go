@@ -231,18 +231,20 @@ func TestInterruptedUpload(t *testing.T) {
 }
 
 func TestUploadLimits(t *testing.T) {
-	h := testHandler(1)
-	// Each row is 1 KiB, so each file is exactly 5 MiB.
+	// Use a smaller configured limit to exercise ten full files without
+	// exceeding the separate 256 MiB decoded-data limit.
+	cfg := testConfig(1)
+	cfg.MaxFileBytes = 1 << 20
+	h := server.New(cfg, slog.New(slog.DiscardHandler))
 	row := "09373664099" + strings.Repeat(" ", 1012) + "\n"
-	full := part{"full.txt", strings.Repeat(row, 5*1024)}
-	over := part{"over.txt", full.data + "x"}
+	full := part{"full.txt", strings.Repeat(row, 1024)}
 	tenFiles := slices.Repeat([]part{full}, 10)
 	elevenFiles := slices.Repeat([]part{{"small.txt", "09120000000"}}, 11)
 	for _, path := range []string{cleanPath, textPath} {
 		data := perform(t, h, request(t, path, tenFiles...), http.StatusOK)
 		if path == cleanPath {
 			var result cleanResult
-			if err := json.Unmarshal(data, &result); err != nil || result.Counts.Valid != 10*5*1024 ||
+			if err := json.Unmarshal(data, &result); err != nil || result.Counts.Valid != 10*1024 ||
 				result.Counts.Unique != 1 || result.Invalid == nil || len(result.Invalid) != 0 {
 				t.Fatalf("%s failed to combine ten full-size files", path)
 			}
@@ -250,11 +252,22 @@ func TestUploadLimits(t *testing.T) {
 			t.Fatalf("unexpected combined download %q", data)
 		}
 		perform(t, h, request(t, path, elevenFiles...), http.StatusRequestEntityTooLarge)
+	}
+}
+
+func TestUploadFileSize(t *testing.T) {
+	h := testHandler(1)
+	// Each row is 1 KiB, so the file is exactly 30 MiB.
+	row := "09373664099" + strings.Repeat(" ", 1012) + "\n"
+	over := part{"over.txt", strings.Repeat(row, 30*1024) + "x"}
+	full := part{"full.txt", over.data[:len(over.data)-1]}
+	for _, path := range []string{cleanPath, textPath} {
+		perform(t, h, request(t, path, full), http.StatusOK)
 		r := request(t, path, part{"small.txt", "09120000000"}, over)
 		if path == textPath {
 			r.ContentLength = -1
 		}
-		data = perform(t, h, r, http.StatusRequestEntityTooLarge)
+		data := perform(t, h, r, http.StatusRequestEntityTooLarge)
 		if !bytes.Contains(data, []byte("file exceeds the per-file size limit")) || bytes.Contains(data, []byte("09120000000")) {
 			t.Fatalf("%s returned an unexpected response for an oversized file", path)
 		}

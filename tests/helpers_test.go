@@ -1,13 +1,13 @@
 package tests
 
 import (
-	"bytes"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"number-cleaner/internal/config"
@@ -23,7 +23,7 @@ const (
 func testConfig(limit int) config.Config {
 	return config.Config{
 		PublicKey:     &testKey.PublicKey,
-		MaxFileBytes:  5 << 20,
+		MaxFileBytes:  30 << 20,
 		MaxConcurrent: limit,
 	}
 }
@@ -61,21 +61,26 @@ type part struct {
 
 func request(t *testing.T, path string, files ...part) *http.Request {
 	t.Helper()
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
+	// Stream fixtures between multipart headers to avoid copying large files
+	// into a second request-sized buffer.
+	var headers strings.Builder
+	writer := multipart.NewWriter(&headers)
+	var body []io.Reader
+	var size int64
 	for _, f := range files {
-		field, err := writer.CreateFormFile("file", f.name)
-		if err != nil {
+		if _, err := writer.CreateFormFile("file", f.name); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := io.WriteString(field, f.data); err != nil {
-			t.Fatal(err)
-		}
+		body = append(body, strings.NewReader(headers.String()), strings.NewReader(f.data))
+		size += int64(headers.Len() + len(f.data))
+		headers.Reset()
 	}
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
-	r := httptest.NewRequest(http.MethodPost, path, &body)
+	body = append(body, strings.NewReader(headers.String()))
+	r := httptest.NewRequest(http.MethodPost, path, io.MultiReader(body...))
+	r.ContentLength = size + int64(headers.Len())
 	r.Header.Set("Content-Type", writer.FormDataContentType())
 	r.Header.Set("Authorization", "Bearer "+testToken)
 	return r

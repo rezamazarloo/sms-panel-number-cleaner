@@ -4,13 +4,18 @@ services:
             context: .
             dockerfile: Dockerfile
         restart: unless-stopped
+        mem_limit: 256m
+        mem_reservation: 64m
+        cpus: 0.50
+        pids_limit: 100
         read_only: true
-        tmpfs:
-            - /tmp:uid=65532,gid=65532,mode=0700,noexec,nosuid,nodev
         env_file:
             - path: ./env/prod/number-cleaner.env
               required: true
         volumes:
+            - type: volume
+              source: prod-tmp
+              target: /tmp
             - type: bind
               source: ./env/prod/jwt-public.pem
               target: /env/prod/jwt-public.pem
@@ -31,6 +36,9 @@ services:
             start_period: 5s
         networks:
             - sms-panel
+
+volumes:
+    prod-tmp:
 
 networks:
     sms-panel:
